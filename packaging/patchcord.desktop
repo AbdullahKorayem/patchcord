@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Patchcord
+Comment=Send files between two computers over an Ethernet cable
+Exec=Patchcord
+Icon=patchcord
+Terminal=false
+Categories=Network;FileTransfer;

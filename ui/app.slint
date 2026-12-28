@@ -1,0 +1,735 @@
+import "fonts/Inter-400.ttf";
+import "fonts/Inter-500.ttf";
+import "fonts/Inter-600.ttf";
+import "fonts/Inter-700.ttf";
+import { ScrollView, ListView, Palette } from "std-widgets.slint";
+
+global Look {
+    in-out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    out property <color> plate: dark ? #3a3a3e : #efeff2;
+    // Moves the spinners and the cable. Set 20 times a second, only while something moves:
+    // redrawing at full speed would take time away from copying.
+    in-out property <float> clock;
+    out property <color> tint: dark ? #16365c : #e5f0ff;
+    out property <color> window: dark ? #1e1e20 : #f5f5f7;
+    out property <color> bar: dark ? #2a2a2d : #ececef;
+    out property <color> group: dark ? #2a2a2d : #ffffff;
+    out property <color> line: dark ? #3d3d41 : #dfdfe3;
+    out property <color> button: dark ? #48484c : #ffffff;
+    out property <color> button-edge: dark ? #56565b : #cfcfd4;
+    out property <color> button-down: dark ? #5a5a5f : #ececef;
+    out property <color> track: dark ? #45454a : #e2e2e6;
+    out property <color> ink: dark ? #f5f5f7 : #1d1d1f;
+    out property <color> soft: dark ? #a5a5ab : #66666b;
+    out property <color> blue: dark ? #0a84ff : #007aff;
+    out property <color> blue-down: dark ? #0870d9 : #0066d6;
+    out property <color> green: dark ? #32d74b : #1a7f37;
+    out property <color> amber: dark ? #ffb340 : #9a5b00;
+    out property <color> red: dark ? #ff6961 : #c9190b;
+}
+
+export struct Row {
+    id: int, kind: string, title: string, status: string, over: bool, can-open: bool, can-retry: bool,
+}
+
+// The transfer in the middle of the window.
+export struct Card {
+    id: int,
+    kind: string,       // spin, copy, pause, ok, warn, fail, stop
+    title: string,
+    status: string,
+    help: string,
+    percent: string,
+    progress: float,
+    show-bar: bool,
+    done-text: string,
+    files-text: string,
+    speed: string,
+    left: string,
+    main-button: string,
+    other-button: string,
+    show-files: bool,
+}
+
+export struct FileItem {
+    name: string,
+    right: string,
+    state: int,         // 0 waiting, 1 copying, 2 done, 3 already there, 4 failed
+    progress: float,
+}
+
+export struct Ask {
+    id: int,
+    sender: string,
+    title: string,
+    size: string,
+    code: string,
+    warning: string,
+}
+
+// All icons: Lucide, drawn on a 24 x 24 grid, so they stay centred at every size.
+component Icon inherits Image {
+    in property <length> size: 16px;
+    in property <color> tint: Look.ink;
+    width: size; height: size;
+    image-fit: contain;
+    colorize: tint;
+}
+
+// The label that appears next to an icon button.
+global Tip {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> y;
+}
+
+component IconAct inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <length> size: 30px;
+    in property <length> icon-size: 16px;
+    in property <color> tint: Look.soft;
+    in property <bool> filled;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    width: size; height: size;
+    border-radius: size / 2;
+    border-width: fs.has-focus ? 2px : 0px;
+    border-color: Look.blue;
+    background: ta.pressed ? Look.button-edge : root.filled ? (ta.has-hover ? Look.track : Look.plate) : ta.has-hover ? Look.button-down : transparent;
+    Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; source: root.icon; size: root.icon-size; tint: ta.has-hover ? Look.ink : root.tint; }
+    fs := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    ta := TouchArea {
+        clicked => { Tip.text = ""; root.clicked(); }
+        changed has-hover => {
+            if (self.has-hover) {
+                Tip.x = root.absolute-position.x + root.width / 2;
+                Tip.y = root.absolute-position.y;
+                Tip.text = root.label;
+            } else if (Tip.text == root.label) {
+                Tip.text = "";
+            }
+        }
+    }
+}
+
+component Act inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> main;
+    in property <bool> danger;
+    in property <bool> large;
+    in property <bool> enabled: true;
+    property <color> front: root.main && root.enabled ? #ffffff : root.danger ? Look.red : Look.ink;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    height: root.large ? 34px : 26px;
+    min-width: inner.preferred-width + (root.large ? 32px : 24px);
+    horizontal-stretch: 0;
+    border-radius: root.large ? 9px : 7px;
+    border-width: fs.has-focus ? 2px : root.main && root.enabled ? 0px : 1px;
+    border-color: fs.has-focus ? (root.main ? Look.ink : Look.blue) : Look.button-edge;
+    background: root.main && root.enabled ? (ta.pressed ? Look.blue-down : Look.blue) : ta.pressed ? Look.button-down : Look.button;
+    opacity: root.enabled ? 1 : 0.55;
+    inner := HorizontalLayout {
+        width: parent.width; height: parent.height;
+        alignment: center; spacing: 7px;
+        if root.icon.width > 0: VerticalLayout { alignment: center; Icon { source: root.icon; size: root.large ? 16px : 14px; tint: root.front; } }
+        Text { text: root.text; vertical-alignment: center; font-size: root.large ? 14px : 13px; font-weight: root.large ? 600 : 500; color: root.front; }
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+component Switch inherits Rectangle {
+    in property <string> label;
+    in-out property <bool> checked;
+    accessible-role: checkbox;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.checked = !root.checked; }
+    width: 38px; height: 22px; border-radius: 11px;
+    border-width: fs.has-focus ? 2px : 0px; border-color: Look.ink;
+    background: root.checked ? Look.blue : Look.button-edge;
+    animate background { duration: 150ms; }
+    Rectangle { x: root.checked ? 18px : 2px; y: 2px; width: 18px; height: 18px; border-radius: 9px; background: #ffffff; animate x { duration: 150ms; easing: ease-in-out; } }
+    fs := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.Space || e.text == Key.Return) { root.checked = !root.checked; return accept; }
+            return reject;
+        }
+    }
+    TouchArea { clicked => { root.checked = !root.checked; } }
+}
+
+// Red, yellow and green window buttons. Their signs show while the pointer is over them.
+component Light inherits Rectangle {
+    in property <image> sign;
+    in property <string> label;
+    in property <color> face;
+    in property <color> down;
+    in property <color> ink;
+    in property <bool> show;
+    out property <bool> over: ta.has-hover;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    width: 14px; height: 14px; border-radius: 7px;
+    background: ta.pressed ? root.down : root.face;
+    Icon { x: 3px; y: 3px; size: 8px; source: root.sign; tint: root.ink; visible: root.show; }
+    ta := TouchArea { x: -4px; y: -4px; width: 22px; height: 22px; clicked => { root.clicked(); } }
+}
+
+component Lights inherits Rectangle {
+    callback quit;
+    callback minimize;
+    callback zoom;
+    width: 58px; height: 14px;
+    property <bool> over: a.over || b.over || c.over;
+    a := Light { x: 0px; label: "Close"; sign: @image-url("../assets/icons/light-x.svg"); face: #ff5f57; down: #d1443d; ink: #6b0a05; show: root.over; clicked => { root.quit(); } }
+    b := Light { x: 22px; label: "Minimize"; sign: @image-url("../assets/icons/light-minus.svg"); face: #febc2e; down: #d1951a; ink: #6e4600; show: root.over; clicked => { root.minimize(); } }
+    c := Light { x: 44px; label: "Zoom"; sign: @image-url("../assets/icons/light-plus.svg"); face: #28c840; down: #1b9c2e; ink: #044d10; show: root.over; clicked => { root.zoom(); } }
+}
+
+component Laptop inherits Rectangle {
+    in property <bool> on;
+    width: 124px; height: 76px;
+    Rectangle {
+        x: 13px; y: 0; width: 98px; height: 66px;
+        border-top-left-radius: 7px; border-top-right-radius: 7px; border-bottom-left-radius: 2px; border-bottom-right-radius: 2px;
+        background: #1c1c1e;
+        border-width: 1px; border-color: Look.dark ? #6a6a70 : #8e8e93;
+        Rectangle {
+            x: 4px; y: 4px; width: 90px; height: 58px; border-radius: 3px;
+            background: root.on ? @linear-gradient(140deg, #5ac8fa 0%, #3f7df6 38%, #7a5cf0 72%, #e0699f 100%) : #3a3a3d;
+        }
+    }
+    Rectangle {
+        y: 66px; width: 124px; height: 7px;
+        border-top-left-radius: 1px; border-top-right-radius: 1px; border-bottom-left-radius: 6px; border-bottom-right-radius: 6px;
+        background: @linear-gradient(180deg, #e3e3e8, #a9a9b0);
+        Rectangle { x: 50px; y: 0; width: 24px; height: 3px; border-bottom-left-radius: 3px; border-bottom-right-radius: 3px; background: #8e8e95; }
+    }
+}
+
+component Bar inherits Rectangle {
+    in property <float> value;
+    height: 6px; border-radius: 3px; background: Look.track; clip: true;
+    Rectangle { x: 0; width: parent.width * root.value; height: 100%; border-radius: 3px; background: Look.blue; }
+}
+
+component Disc inherits Rectangle {
+    in property <image> icon;
+    in property <length> size: 72px;
+    width: size; height: size; border-radius: size / 2;
+    background: Look.tint;
+    Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; size: root.size / 2; source: root.icon; tint: Look.blue; }
+}
+
+component Sheet inherits Rectangle {
+    in property <length> wide: 380px;
+    background: #00000059;
+    TouchArea { }
+    Rectangle {
+        width: root.wide; height: inner.preferred-height;
+        background: Look.window; border-radius: 14px; border-width: 1px; border-color: Look.line;
+        inner := VerticalLayout { padding: 22px; spacing: 14px; @children }
+    }
+}
+
+component Spinner inherits Image {
+    width: 18px; height: 18px;
+    source: Look.dark ? @image-url("../assets/spin-dark.png") : @image-url("../assets/spin-light.png");
+    source-clip-width: 64; source-clip-height: 64;
+    source-clip-x: floor(mod(Look.clock * 12, 12)) * 64;
+}
+
+component Mark inherits Rectangle {
+    in property <string> kind;
+    if kind == "spin" || kind == "copy": Spinner { width: 100%; height: 100%; }
+    if kind == "ok": Image { width: 100%; height: 100%; source: @image-url("../assets/ok.png"); }
+    if kind == "warn": Image { width: 100%; height: 100%; source: @image-url("../assets/warn.png"); }
+    if kind == "fail": Image { width: 100%; height: 100%; source: @image-url("../assets/fail.png"); }
+    if kind == "stop": Image { width: 100%; height: 100%; source: @image-url("../assets/stop.png"); }
+    if kind == "pause": Image { width: 100%; height: 100%; source: @image-url("../assets/pause.png"); }
+}
+
+component Line inherits Rectangle {
+    in property <Row> item;
+    in property <bool> first;
+    callback cancel;
+    callback open;
+    callback remove;
+    callback again;
+    height: 56px;
+    if !root.first: Rectangle { x: 16px; y: 0; width: parent.width - 32px; height: 1px; background: Look.line; }
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 16px; spacing: 12px;
+        VerticalLayout { alignment: center; Mark { kind: item.kind; width: 22px; height: 22px; } }
+        VerticalLayout {
+            spacing: 2px; horizontal-stretch: 1; alignment: center;
+            Text { text: item.title; font-size: 14px; font-weight: 500; color: Look.ink; overflow: elide; }
+            Text { text: item.status; font-size: 13px; overflow: elide; color: item.kind == "fail" ? Look.red : Look.soft; }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 2px;
+                if item.can-retry: IconAct { label: "Try again"; icon: @image-url("../assets/icons/refresh-cw.svg"); clicked => { root.again(); } }
+                if item.can-open: IconAct { label: "Show folder"; icon: @image-url("../assets/icons/folder-open.svg"); clicked => { root.open(); } }
+                IconAct { label: item.over ? "Clear" : "Cancel"; icon: @image-url("../assets/icons/x.svg"); clicked => { if (item.over) { root.remove(); } else { root.cancel(); } } }
+            }
+        }
+    }
+}
+
+component FileLine inherits Rectangle {
+    in property <FileItem> item;
+    height: 30px;
+    background: item.state == 1 ? (Look.dark ? #1c3557 : #e8f2ff) : transparent;
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 16px; spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 16px; height: 16px;
+                if item.state == 0: Rectangle { width: 14px; height: 14px; border-radius: 7px; border-width: 1.5px; border-color: Look.button-edge; }
+                if item.state == 1: Spinner { width: 16px; height: 16px; }
+                if item.state == 2: Mark { kind: "ok"; width: 16px; height: 16px; }
+                if item.state == 3: Mark { kind: "ok"; width: 16px; height: 16px; opacity: 0.45; }
+                if item.state == 4: Mark { kind: "fail"; width: 16px; height: 16px; }
+            }
+        }
+        Text { text: item.name; font-size: 13px; color: item.state == 0 ? Look.soft : Look.ink; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; min-width: 80px; }
+        if item.state == 1: VerticalLayout { alignment: center; Bar { width: 110px; value: item.progress; } }
+        Text { text: item.right; font-size: 13px; color: item.state == 4 ? Look.red : Look.soft; vertical-alignment: center; horizontal-alignment: right; overflow: elide; horizontal-stretch: 0; min-width: 62px; max-width: 260px; }
+    }
+}
+
+export component App inherits Window {
+    title: root.window-title;
+    icon: @image-url("../assets/icon.png");
+    no-frame: true;
+    resize-border-width: 5px;
+    preferred-width: 640px; preferred-height: 700px;
+    min-width: 540px; min-height: 540px;
+    background: Look.window;
+    default-font-family: "Inter";
+    default-font-size: 14px;
+
+    callback drag-window;
+    callback minimize;
+    callback zoom;
+    callback quit;
+
+    in property <string> my-name;
+    in property <string> my-note;
+    in property <bool> my-link;
+    in property <string> peer-name;
+    in property <string> peer-note;
+    in property <bool> peer-trusted;
+    in property <int> peer-count;
+    in property <bool> connected;
+    in property <string> cable-text;
+    in property <string> cable-note;
+    in property <float> flow: 1;
+    in property <bool> flowing;
+    in property <bool> incoming;
+    in property <bool> blink;
+    in property <[Row]> rows;
+    in property <[Ask]> asks;
+    in property <string> save-to;
+    in-out property <string> ask-folder;
+    in property <bool> hovering;
+    in property <bool> setup;
+    in property <bool> setup-busy;
+    in property <string> tip;
+    in property <bool> firewall-button;
+    in property <string> waiting-files;
+    in-out property <bool> confirm-close;
+    in-out property <string> notice;
+
+    callback pick-files;
+    callback pick-folder;
+    callback change-save-to;
+    callback open-save-to;
+    callback change-ask-folder;
+    callback accept(int, bool);
+    callback decline(int);
+    callback cancel(int);
+    callback open(int);
+    callback remove(int);
+    callback next-peer;
+    callback ask-again;
+    callback allow-firewall;
+    callback skip-firewall;
+    callback close-anyway;
+
+    in property <string> window-title: "Patchcord";
+    // 0 no cable, 1 searching, 2 connected, 3 connected but slow
+    in property <int> link-state;
+    in property <bool> has-card;
+    in property <Card> card;
+    in property <[float]> graph;
+    in property <[FileItem]> files;
+    in property <int> failed-files;
+    in-out property <bool> only-failed;
+    in-out property <length> files-y;
+    out property <length> files-height: 200px;
+    in-out property <bool> follow: true;
+    in property <bool> can-follow;
+    in property <string> start-error;
+    callback card-button(int, int);
+    callback cancel-card(int);
+    callback retry(int);
+    callback filter(bool);
+    callback try-start;
+
+    callback set-dark(bool);
+    callback show-log;
+    // true while a spinner or the moving cable is on screen
+    out property <bool> lively: root.flowing || root.link-state == 1 || (root.has-card && root.card.kind == "spin") || root.setup-busy;
+    in-out property <float> clock <=> Look.clock;
+    public function use-dark(on: bool) { Look.dark = on; Palette.color-scheme = on ? ColorScheme.dark : ColorScheme.light; }
+
+    // Everything is mirrored around the middle of the window: the same margin left and right,
+    // and pairs of things with the same size.
+    VerticalLayout {
+        Rectangle {
+            height: 46px;
+            background: Look.bar;
+            TouchArea {
+                pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.drag-window(); } }
+                double-clicked => { root.zoom(); }
+            }
+            Text { width: 100%; height: 100%; text: "Patchcord"; font-size: 14px; font-weight: 600; color: Look.ink; horizontal-alignment: center; vertical-alignment: center; }
+            Lights { x: 20px; y: 16px; quit => { root.quit(); } minimize => { root.minimize(); } zoom => { root.zoom(); } }
+            IconAct {
+                x: parent.width - 13px - 28px - 32px; y: 9px; size: 28px; icon-size: 16px;
+                label: Look.dark ? "Light mode" : "Dark mode";
+                icon: Look.dark ? @image-url("../assets/icons/sun.svg") : @image-url("../assets/icons/moon.svg");
+                clicked => { root.use-dark(!Look.dark); root.set-dark(Look.dark); }
+            }
+            IconAct { x: parent.width - 13px - 28px; y: 9px; size: 28px; icon-size: 16px; label: "Show log"; icon: @image-url("../assets/icons/scroll-text.svg"); clicked => { root.show-log(); } }
+            Rectangle { y: parent.height - 1px; height: 1px; background: Look.line; }
+        }
+
+        VerticalLayout {
+            padding: 20px; padding-top: 24px; spacing: 16px;
+
+            // The two PCs
+            top := Rectangle {
+                height: 128px;
+                property <length> side: 170px;
+                property <length> from: 153px;
+                property <length> run: self.width - 2 * top.from;
+                property <length> half: top.run / 2 - 24px;
+                for i in 2: Rectangle {
+                    x: i == 0 ? 0px : top.width - top.side; width: top.side; height: 128px;
+                    Laptop { x: (parent.width - self.width) / 2; y: 0; on: i == 0 || root.connected; }
+                    Text { y: 85px; width: 100%; text: i == 0 ? root.my-name : root.connected ? root.peer-name : "Other computer"; font-size: 14px; font-weight: 600; color: i == 0 || root.connected ? Look.ink : Look.soft; horizontal-alignment: center; overflow: elide; }
+                    Text { y: 106px; width: 100%; text: i == 0 ? "This computer" : root.peer-note; font-size: 13px; color: Look.soft; horizontal-alignment: center; overflow: elide; }
+                    if i == 1 && root.peer-count > 1: TouchArea { clicked => { root.next-peer(); } }
+                }
+                // two halves of cable with the state between them
+                for i in 2: Rectangle {
+                    x: i == 0 ? top.from : top.from + top.run - self.width; y: 32px; width: top.half; height: 4px; border-radius: 2px; clip: true;
+                    background: root.flowing || !root.connected ? Look.track : Look.blue;
+                    for k in root.flowing ? 2 : 0: Rectangle {
+                        property <float> t: mod(Look.clock / 1.2 + k * 0.5, 1);
+                        x: (root.incoming ? 1 - self.t : self.t) * (parent.width + 24px) - 24px;
+                        width: 24px; height: 100%; border-radius: 2px; background: Look.blue;
+                    }
+                }
+                Rectangle {
+                    x: (parent.width - self.width) / 2; y: 16px; width: 36px; height: 36px; border-radius: 18px;
+                    property <color> tone: root.link-state == 2 ? Look.blue : root.link-state == 0 ? Look.red : Look.amber;
+                    background: Look.group; border-width: 1.5px; border-color: root.link-state == 1 ? Look.line : self.tone;
+                    if root.link-state == 1: Spinner { x: 9px; y: 9px; width: 18px; height: 18px; }
+                    if root.link-state != 1: Icon {
+                        x: 9px; y: 9px; size: 18px; tint: parent.tone;
+                        source: root.link-state == 0 ? @image-url("../assets/icons/unplug.svg") : root.flowing ? (root.incoming ? @image-url("../assets/icons/arrow-left.svg") : @image-url("../assets/icons/arrow-right.svg")) : root.link-state == 3 ? @image-url("../assets/icons/triangle-alert.svg") : @image-url("../assets/icons/check.svg");
+                    }
+                }
+                Text { x: top.from; y: 58px; width: top.run; text: root.cable-text; font-size: 13px; font-weight: 600; color: root.link-state == 2 ? Look.ink : root.link-state == 0 ? Look.red : Look.amber; horizontal-alignment: center; overflow: elide; }
+                Text { x: top.from; y: 76px; width: top.run; text: root.cable-note; font-size: 13px; color: Look.soft; horizontal-alignment: center; wrap: word-wrap; }
+            }
+
+            if root.notice != "": Rectangle {
+                background: Look.group; border-radius: 12px; border-width: 1px; border-color: Look.amber;
+                HorizontalLayout {
+                    padding: 8px; spacing: 8px;
+                    VerticalLayout { alignment: center; Rectangle { width: 30px; height: 30px; Icon { x: 7px; y: 7px; size: 16px; source: @image-url("../assets/icons/triangle-alert.svg"); tint: Look.amber; } } }
+                    Text { text: root.notice; font-size: 13px; color: Look.ink; wrap: word-wrap; vertical-alignment: center; horizontal-alignment: center; horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center; IconAct { label: "Close"; icon: @image-url("../assets/icons/x.svg"); clicked => { root.notice = ""; } } }
+                }
+            }
+
+            stage := Rectangle {
+                vertical-stretch: 2; min-height: 206px;
+                border-radius: 12px;
+                border-width: root.hovering ? 3px : 1px;
+                border-color: root.hovering ? Look.blue : Look.line;
+                background: Look.group;
+
+                if root.has-card: VerticalLayout {
+                    if root.card.show-bar: VerticalLayout {
+                        padding: 16px; spacing: 12px;
+                        vertical-stretch: root.card.show-files ? 0 : 1;
+                        alignment: root.card.show-files ? start : center;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Rectangle {
+                                width: 36px; height: 36px;
+                                if root.card.kind == "copy": Disc { size: 36px; icon: @image-url("../assets/icons/folder.svg"); }
+                                if root.card.kind != "copy": Mark { kind: root.card.kind; width: 36px; height: 36px; }
+                            }
+                            VerticalLayout {
+                                alignment: center; spacing: 2px; horizontal-stretch: 1;
+                                Text { text: root.card.title; font-size: 15px; font-weight: 600; color: Look.ink; horizontal-alignment: center; overflow: elide; }
+                                Text { text: root.card.status; font-size: 13px; color: root.card.kind == "pause" ? Look.amber : Look.soft; horizontal-alignment: center; wrap: word-wrap; }
+                            }
+                            IconAct { size: 36px; filled: true; label: "Cancel"; icon: @image-url("../assets/icons/x.svg"); clicked => { root.cancel-card(root.card.id); } }
+                        }
+                        numbers := Rectangle {
+                            height: 42px;
+                            property <length> third: self.width / 3;
+                            VerticalLayout {
+                                x: 0; width: numbers.third; alignment: center; spacing: 2px;
+                                Text { text: root.card.done-text; font-size: 13px; font-weight: 600; color: Look.ink; overflow: elide; }
+                                Text { text: root.card.files-text; font-size: 13px; color: Look.soft; overflow: elide; }
+                            }
+                            Text { x: numbers.third; width: numbers.third; height: 100%; text: root.card.percent; font-size: 34px; font-weight: 600; color: Look.ink; horizontal-alignment: center; vertical-alignment: center; }
+                            VerticalLayout {
+                                x: 2 * numbers.third; width: numbers.third; alignment: center; spacing: 2px;
+                                Text { text: root.card.speed; font-size: 13px; font-weight: 600; color: Look.ink; horizontal-alignment: right; overflow: elide; }
+                                Text { text: root.card.left; font-size: 13px; color: Look.soft; horizontal-alignment: right; overflow: elide; }
+                            }
+                        }
+                        Bar { value: root.card.progress; }
+                        // speed over the last minute
+                        plot := Rectangle {
+                            height: 26px;
+                            property <length> pitch: self.width / 60;
+                            Rectangle { y: parent.height - 1px; height: 1px; background: Look.track; }
+                            for v[k] in root.graph: Rectangle { x: (60 - root.graph.length + k) * plot.pitch + plot.pitch * 0.15; y: parent.height - self.height; width: plot.pitch * 0.7; height: max(1px, parent.height * v); border-radius: 1px; background: root.card.kind == "pause" ? Look.track : Look.blue; opacity: 0.45; }
+                        }
+                    }
+                    if !root.card.show-bar: VerticalLayout {
+                        padding: 20px; spacing: 12px; alignment: center;
+                        vertical-stretch: root.card.show-files ? 0 : 1;
+                        HorizontalLayout { alignment: center; Mark { kind: root.card.kind; width: root.card.show-files ? 38px : 52px; height: self.width; } }
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text { text: root.card.title; font-size: 17px; font-weight: 600; color: Look.ink; horizontal-alignment: center; wrap: word-wrap; }
+                            if root.card.status != "": Text { text: root.card.status; font-size: 13px; color: Look.soft; horizontal-alignment: center; wrap: word-wrap; }
+                            if root.card.help != "": Text { text: root.card.help; font-size: 13px; color: Look.ink; horizontal-alignment: center; wrap: word-wrap; }
+                        }
+                        HorizontalLayout {
+                            alignment: center; spacing: 10px;
+                            if root.card.other-button != "": Act { large: true; width: 168px; text: root.card.other-button; clicked => { root.card-button(root.card.id, 1); } }
+                            if root.card.main-button != "": Act { large: true; width: 168px; main: true; text: root.card.main-button; clicked => { root.card-button(root.card.id, 0); } }
+                        }
+                    }
+                    if root.card.show-files: Rectangle { height: 1px; background: Look.line; }
+                    if root.card.show-files && root.failed-files > 0: HorizontalLayout {
+                        height: 44px; alignment: center; spacing: 8px;
+                        VerticalLayout { alignment: center; Act { width: 132px; main: !root.only-failed; text: "All files"; clicked => { root.only-failed = false; root.filter(false); } } }
+                        VerticalLayout { alignment: center; Act { width: 132px; main: root.only-failed; text: "Not copied: " + root.failed-files; clicked => { root.only-failed = true; root.filter(true); } } }
+                    }
+                    if root.card.show-files: Rectangle {
+                        vertical-stretch: 1; min-height: 90px;
+                        ListView {
+                            width: 100%; height: 100%;
+                            changed height => { root.files-height = self.height; }
+                            init => { root.files-height = self.height; }
+                            content-y <=> root.files-y;
+                            for f in root.files: FileLine { item: f; }
+                        }
+                        if root.can-follow && !root.follow: Act { x: (parent.width - self.width) / 2; y: parent.height - self.height - 8px; width: 180px; text: "Go to current file"; icon: @image-url("../assets/icons/locate-fixed.svg"); clicked => { root.follow = true; } }
+                    }
+                    if root.card.show-files: Rectangle { height: 8px; }
+                }
+
+                if !root.has-card && root.connected: VerticalLayout {
+                    padding: 20px; spacing: 16px; alignment: center;
+                    HorizontalLayout { alignment: center; Disc { size: 84px; icon: @image-url("../assets/icons/folder-up.svg"); } }
+                    VerticalLayout {
+                        spacing: 4px;
+                        Text { text: root.hovering ? "Drop to send" : "Drop files or folders here"; font-size: 20px; font-weight: 600; color: Look.ink; horizontal-alignment: center; }
+                        Text { text: "They are copied to " + root.peer-name; font-size: 14px; color: Look.soft; horizontal-alignment: center; overflow: elide; }
+                    }
+                    HorizontalLayout {
+                        alignment: center; spacing: 10px;
+                        Act { large: true; width: 168px; main: true; text: "Choose Folder"; icon: @image-url("../assets/icons/folder.svg"); clicked => { root.pick-folder(); } }
+                        Act { large: true; width: 168px; text: "Choose Files"; icon: @image-url("../assets/icons/files.svg"); clicked => { root.pick-files(); } }
+                    }
+                }
+
+                if !root.has-card && !root.connected: VerticalLayout {
+                    padding: 24px; spacing: 10px; alignment: center;
+                    HorizontalLayout { alignment: center; padding-bottom: 6px; Disc { size: 84px; icon: root.link-state == 0 ? @image-url("../assets/icons/unplug.svg") : @image-url("../assets/icons/search.svg"); } }
+                    Text { text: root.link-state == 0 ? "Plug in the cable" : "Looking for the other computer…"; font-size: 20px; font-weight: 600; color: Look.ink; horizontal-alignment: center; }
+                    Text { text: root.link-state == 0 ? "Connect the two computers with an Ethernet cable." : "Open Patchcord on the other computer too."; font-size: 14px; color: Look.ink; horizontal-alignment: center; wrap: word-wrap; }
+                    Text { text: root.tip; font-size: 13px; color: Look.soft; horizontal-alignment: center; wrap: word-wrap; }
+                    if root.waiting-files != "": Text { text: root.waiting-files; font-size: 13px; font-weight: 500; color: Look.green; horizontal-alignment: center; wrap: word-wrap; }
+                    if root.firewall-button: HorizontalLayout { alignment: center; padding-top: 4px; Act { large: true; enabled: !root.setup-busy; icon: @image-url("../assets/icons/shield-check.svg"); text: root.setup-busy ? "Waiting for Windows…" : "Allow in Windows Firewall"; clicked => { root.allow-firewall(); } } }
+                }
+            }
+
+            if root.rows.length > 0: Rectangle {
+                height: min(root.rows.length, root.has-card ? 1 : 3) * 56px + 2px;
+                background: Look.group; border-radius: 12px; border-width: 1px; border-color: Look.line; clip: true;
+                ScrollView {
+                    x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+                    VerticalLayout {
+                        alignment: start;
+                        for r[i] in root.rows: Line { item: r; first: i == 0; cancel => { root.cancel(r.id); } open => { root.open(r.id); } remove => { root.remove(r.id); } again => { root.retry(r.id); } }
+                    }
+                }
+            }
+
+            // Where files go
+            Rectangle {
+                background: Look.group; border-radius: 12px; border-width: 1px; border-color: Look.line;
+                VerticalLayout {
+                    HorizontalLayout {
+                        height: 54px; padding-left: 12px; padding-right: 12px; spacing: 10px;
+                        VerticalLayout { alignment: center; IconAct { size: 34px; icon-size: 18px; label: "Open this folder"; icon: @image-url("../assets/icons/folder-open.svg"); clicked => { root.open-save-to(); } } }
+                        VerticalLayout {
+                            alignment: center; spacing: 2px; horizontal-stretch: 1;
+                            Text { text: "Received files are saved in"; font-size: 13px; color: Look.soft; horizontal-alignment: center; }
+                            Text { text: root.save-to; font-size: 13px; font-weight: 500; color: Look.ink; horizontal-alignment: center; overflow: elide; }
+                        }
+                        VerticalLayout { alignment: center; IconAct { size: 34px; icon-size: 18px; label: "Change folder"; icon: @image-url("../assets/icons/folder-pen.svg"); clicked => { root.change-save-to(); } } }
+                    }
+                    if root.connected && root.peer-trusted: Rectangle { height: 1px; Rectangle { x: 16px; width: parent.width - 32px; height: 1px; background: Look.line; } }
+                    if root.connected && root.peer-trusted: HorizontalLayout {
+                        height: 44px; padding-left: 12px; padding-right: 12px; spacing: 10px;
+                        VerticalLayout { alignment: center; Rectangle { width: 34px; height: 34px; Icon { x: 8px; y: 8px; size: 18px; source: @image-url("../assets/icons/shield-check.svg"); tint: Look.green; } } }
+                        Text { text: "Files from " + root.peer-name + " are accepted without asking"; font-size: 13px; color: Look.ink; vertical-alignment: center; horizontal-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                        VerticalLayout { alignment: center; IconAct { size: 34px; icon-size: 18px; label: "Ask me again"; icon: @image-url("../assets/icons/x.svg"); clicked => { root.ask-again(); } } }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.setup: Sheet {
+        wide: 340px; y: 46px; height: parent.height - 46px;
+        HorizontalLayout { alignment: center; Disc { size: 60px; icon: @image-url("../assets/icons/shield-check.svg"); } }
+        VerticalLayout {
+            spacing: 6px;
+            Text { text: "Allow your other computer to connect?"; font-size: 16px; font-weight: 700; color: Look.ink; horizontal-alignment: center; wrap: word-wrap; }
+            Text { text: "Windows Firewall blocks other computers until you allow Patchcord. Windows asks you once. Do this on both computers."; font-size: 13px; color: Look.soft; horizontal-alignment: center; wrap: word-wrap; }
+        }
+        if root.notice != "": Text { text: root.notice; font-size: 13px; color: Look.amber; horizontal-alignment: center; wrap: word-wrap; }
+        HorizontalLayout {
+            spacing: 10px;
+            Act { large: true; width: 143px; enabled: !root.setup-busy; text: "Not Now"; clicked => { root.skip-firewall(); } }
+            Act { large: true; width: 143px; main: true; enabled: !root.setup-busy; text: root.setup-busy ? "Waiting…" : "Allow"; clicked => { root.allow-firewall(); } }
+        }
+    }
+
+    for a[i] in root.asks: Sheet {
+        visible: i == 0 && !root.setup; y: 46px; height: root.height - 46px; wide: 400px;
+        HorizontalLayout { alignment: center; Disc { size: 60px; icon: @image-url("../assets/icons/folder-down.svg"); } }
+        VerticalLayout {
+            spacing: 4px;
+            Text { text: a.sender + " wants to send you"; font-size: 13px; color: Look.soft; horizontal-alignment: center; overflow: elide; }
+            Text { text: a.title; font-size: 18px; font-weight: 700; color: Look.ink; horizontal-alignment: center; overflow: elide; }
+            Text { text: a.size; font-size: 13px; color: Look.soft; horizontal-alignment: center; }
+        }
+        Rectangle {
+            background: Look.group; border-radius: 10px; border-width: 1px; border-color: Look.line;
+            VerticalLayout {
+                padding-left: 14px; padding-right: 14px;
+                VerticalLayout {
+                    padding-top: 10px; padding-bottom: 10px; spacing: 2px;
+                    Text { text: a.code; font-size: 26px; font-weight: 700; color: Look.blue; horizontal-alignment: center; }
+                    Text { text: "Accept only if the other computer shows this number"; font-size: 13px; color: Look.soft; horizontal-alignment: center; }
+                }
+                Rectangle { height: 1px; background: Look.line; }
+                HorizontalLayout {
+                    height: 44px; spacing: 10px;
+                    Text { text: "Save in"; font-size: 14px; color: Look.ink; vertical-alignment: center; horizontal-stretch: 0; }
+                    Text { text: root.ask-folder; font-size: 13px; color: Look.soft; vertical-alignment: center; horizontal-alignment: right; overflow: elide; horizontal-stretch: 1; min-width: 60px; }
+                    VerticalLayout { alignment: center; Act { text: "Change"; clicked => { root.change-ask-folder(); } } }
+                }
+                Rectangle { height: 1px; background: Look.line; }
+                HorizontalLayout {
+                    height: 44px; spacing: 10px;
+                    Text { text: "Always accept from this computer"; font-size: 14px; color: Look.ink; vertical-alignment: center; horizontal-stretch: 1; }
+                    VerticalLayout { alignment: center; always := Switch { label: "Always accept from this computer"; } }
+                }
+            }
+        }
+        if a.warning != "": Text { text: a.warning; font-size: 13px; font-weight: 500; color: Look.red; horizontal-alignment: center; wrap: word-wrap; }
+        HorizontalLayout {
+            spacing: 10px;
+            Act { large: true; width: 173px; text: "Decline"; clicked => { root.decline(a.id); } }
+            Act { large: true; width: 173px; main: true; text: "Accept"; clicked => { root.accept(a.id, always.checked); } }
+        }
+    }
+
+    if root.start-error != "": Sheet {
+        wide: 340px; y: 46px; height: parent.height - 46px;
+        HorizontalLayout { alignment: center; Mark { kind: "fail"; width: 60px; height: 60px; } }
+        VerticalLayout {
+            spacing: 6px;
+            Text { text: "Patchcord can’t start"; font-size: 16px; font-weight: 700; color: Look.ink; horizontal-alignment: center; }
+            Text { text: root.start-error; font-size: 13px; color: Look.soft; horizontal-alignment: center; wrap: word-wrap; }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            Act { large: true; width: 143px; text: "Quit"; clicked => { root.quit(); } }
+            Act { large: true; width: 143px; main: true; text: "Try Again"; clicked => { root.try-start(); } }
+        }
+    }
+
+    if root.confirm-close: Sheet {
+        wide: 340px; y: 46px; height: parent.height - 46px;
+        HorizontalLayout { alignment: center; Mark { kind: "warn"; width: 60px; height: 60px; } }
+        VerticalLayout {
+            spacing: 6px;
+            Text { text: "Files are still being copied"; font-size: 16px; font-weight: 700; color: Look.ink; horizontal-alignment: center; }
+            Text { text: "If you quit now, send the same files again later and the copy continues where it stopped."; font-size: 13px; color: Look.soft; horizontal-alignment: center; wrap: word-wrap; }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            Act { large: true; width: 143px; danger: true; text: "Quit"; clicked => { root.close-anyway(); } }
+            Act { large: true; width: 143px; main: true; text: "Keep Copying"; clicked => { root.confirm-close = false; } }
+        }
+    }
+
+    if Tip.text != "": Rectangle {
+        property <bool> below: Tip.y < 60px;
+        width: tip-text.preferred-width + 18px; height: 24px; border-radius: 6px;
+        x: min(max(Tip.x - self.width / 2, 8px), root.width - self.width - 8px);
+        y: self.below ? Tip.y + 34px : Tip.y - 28px;
+        background: Look.dark ? #55555a : #2c2c2e;
+        tip-text := Text { width: 100%; height: 100%; text: Tip.text; font-size: 13px; color: #ffffff; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    Rectangle { width: 100%; height: 100%; border-width: 1px; border-color: Look.dark ? #4a4a4e : #c4c4c9; }
+}

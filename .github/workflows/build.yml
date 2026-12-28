@@ -1,0 +1,114 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PATCHCORD_DIR: ${{ github.workspace }}/run
+  MACOSX_DEPLOYMENT_TARGET: "11.0"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu
+      - run: cargo test --release --locked --target x86_64-pc-windows-gnu
+      - run: cargo build --release --locked --target x86_64-pc-windows-gnu
+      - name: Start it once
+        run: |
+          cp target/x86_64-pc-windows-gnu/release/Patchcord.exe Patchcord.exe
+          ./Patchcord.exe & sleep 8
+          kill -0 $! && kill $!
+          cat run/log.txt || true
+          mkdir out && mv Patchcord.exe out/Patchcord-windows-x64.exe
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: out, if-no-files-found: error }
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin --target x86_64-apple-darwin
+      - run: cargo test --release --locked
+      - run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+      - name: Make the app
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          app=Patchcord.app/Contents
+          mkdir -p $app/MacOS $app/Resources icon.iconset out
+          lipo -create -output $app/MacOS/Patchcord target/{aarch64,x86_64}-apple-darwin/release/Patchcord
+          sed "s/VERSION/$version/" packaging/Info.plist > $app/Info.plist
+          for s in 16 32 128 256; do
+            sips -z $s $s assets/icon.png --out icon.iconset/icon_${s}x${s}.png
+            sips -z $((s*2)) $((s*2)) assets/icon.png --out icon.iconset/icon_${s}x${s}@2x.png
+          done
+          iconutil -c icns icon.iconset -o $app/Resources/Patchcord.icns
+          # Not an Apple Developer signature, only the one Apple chips need to start an app.
+          codesign --force --deep --sign - Patchcord.app
+          codesign --verify --strict Patchcord.app
+          ditto -c -k --keepParent Patchcord.app out/Patchcord-macos.zip
+      - name: Start it once
+        run: |
+          Patchcord.app/Contents/MacOS/Patchcord & sleep 8
+          mkdir check; screencapture -x check/macos.png || true
+          kill -0 $! && kill $!
+          cat run/log.txt || true
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: out, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: check-macos, path: check }
+
+  linux:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-22.04, arch: x64 }
+          - { os: ubuntu-22.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev xvfb
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
+      - name: Start it once
+        run: |
+          Xvfb :9 -screen 0 1280x1024x24 & sleep 1
+          DISPLAY=:9 target/release/Patchcord & sleep 8
+          kill -0 $! && kill $!
+          cat run/log.txt || true
+      - run: |
+          mkdir -p out Patchcord
+          cp target/release/Patchcord packaging/patchcord.desktop LICENSE THIRD-PARTY.md Patchcord/
+          cp assets/icon.png Patchcord/patchcord.png
+          tar czf out/Patchcord-linux-${{ matrix.arch }}.tar.gz Patchcord
+      - uses: actions/upload-artifact@v4
+        with: { name: "linux-${{ matrix.arch }}", path: out, if-no-files-found: error }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: files }
+      - run: |
+          mkdir out && cp files/windows/* files/macos/* files/linux-*/* out/
+          (cd out && sha256sum * > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" out/* --title "Patchcord ${GITHUB_REF_NAME#v}" --notes-file packaging/release-notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}

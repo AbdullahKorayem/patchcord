@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Patchcord</string>
+  <key>CFBundleDisplayName</key><string>Patchcord</string>
+  <key>CFBundleIdentifier</key><string>io.github.abdullahkorayem.patchcord</string>
+  <key>CFBundleExecutable</key><string>Patchcord</string>
+  <key>CFBundleIconFile</key><string>Patchcord</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>VERSION</string>
+  <key>CFBundleVersion</key><string>VERSION</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>Patchcord finds your other computer on the cable and copies files to it.</string>
+</dict>
+</plist>

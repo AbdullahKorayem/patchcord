@@ -109,6 +109,7 @@ jobs:
       - run: |
           mkdir out && cp files/windows/* files/macos/* files/linux-*/* out/
           (cd out && sha256sum * > SHA256SUMS.txt)
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 && exit 0
           gh release create "$GITHUB_REF_NAME" out/* --title "Patchcord ${GITHUB_REF_NAME#v}" --notes-file packaging/release-notes.md
         env:
           GH_TOKEN: ${{ github.token }}

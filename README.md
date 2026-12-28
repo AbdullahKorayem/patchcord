@@ -48,7 +48,7 @@ If something goes wrong, the log is in `%APPDATA%\Patchcord\log.txt` on Windows 
 
 ## What has been tested
 
-Large copies were tested between two Linux systems, and between Linux and the Windows version running in Wine. An earlier version was used between two real Windows PCs. The automatic builds start the app on Windows, macOS and Linux, but a full copy to or from a real Mac hasn't been tested yet. If you try it, please [open an issue](https://github.com/AbdullahKorayem/patchcord/issues) and say how it went.
+Large copies were tested between two Linux systems, and between Linux and the Windows version running in Wine. An earlier version was used between two real Windows PCs. The app was also started on real Windows and macOS machines, but a full copy to or from a Mac hasn't been tested yet. If you try it, please [open an issue](https://github.com/AbdullahKorayem/patchcord/issues) and say how it went.
 
 ## Build it yourself
 

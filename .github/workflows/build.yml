@@ -109,7 +109,11 @@ jobs:
       - run: |
           mkdir out && cp files/windows/* files/macos/* files/linux-*/* out/
           (cd out && sha256sum * > SHA256SUMS.txt)
-          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 && exit 0
-          gh release create "$GITHUB_REF_NAME" out/* --title "Patchcord ${GITHUB_REF_NAME#v}" --notes-file packaging/release-notes.md
+          # Pressing "Publish release" on GitHub makes the tag. Then only the files are added.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" out/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" out/* --title "Patchcord ${GITHUB_REF_NAME#v}" --notes-file packaging/release-notes.md
+          fi
         env:
           GH_TOKEN: ${{ github.token }}

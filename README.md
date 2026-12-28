@@ -18,22 +18,24 @@ Plug a cable between two computers, open Patchcord on both, and drop files or fo
 
 ## Install
 
-Download the file for your computer from [**Releases**](https://github.com/AbdullahKorayem/patchcord/releases/latest). Use the same version on both computers.
+Use the same version on both computers.
 
-| Your computer | File |
+| Your computer | Download |
 | --- | --- |
-| Windows 10 or 11 | `Patchcord-windows-x64.exe` |
-| Mac, Apple chip or Intel, macOS 11 or later | `Patchcord-macos.zip` |
-| Linux, Intel or AMD | `Patchcord-linux-x64.tar.gz` |
-| Linux, ARM | `Patchcord-linux-arm64.tar.gz` |
+| Windows 10 or 11 | [**Patchcord-windows-setup.exe**](https://github.com/AbdullahKorayem/patchcord/releases/latest/download/Patchcord-windows-setup.exe) |
+| Mac, Apple chip or Intel, macOS 11 or later | [**Patchcord-macos.dmg**](https://github.com/AbdullahKorayem/patchcord/releases/latest/download/Patchcord-macos.dmg) |
+| Ubuntu 22.04, Debian 12, Mint 21 or later | [**Patchcord-linux-x64.deb**](https://github.com/AbdullahKorayem/patchcord/releases/latest/download/Patchcord-linux-x64.deb) |
+| Any other recent Linux | [**Patchcord-linux-x64.AppImage**](https://github.com/AbdullahKorayem/patchcord/releases/latest/download/Patchcord-linux-x64.AppImage) |
+
+Also: [Windows without installing](https://github.com/AbdullahKorayem/patchcord/releases/latest/download/Patchcord-windows-portable.exe), and Linux on ARM as [.deb](https://github.com/AbdullahKorayem/patchcord/releases/latest/download/Patchcord-linux-arm64.deb) or [AppImage](https://github.com/AbdullahKorayem/patchcord/releases/latest/download/Patchcord-linux-arm64.AppImage).
 
 The apps aren't signed with a paid certificate, so Windows and macOS warn you the first time.
 
-**Windows:** if you see "Windows protected your PC", click **More info**, then **Run anyway**. Patchcord then asks to be allowed in Windows Firewall. Do this on both computers.
+**Windows:** open the setup file. If you see "Windows protected your PC", click **More info**, then **Run anyway**. The setup also allows Patchcord in Windows Firewall.
 
-**macOS:** unzip it and open Patchcord. When macOS stops it, go to **System Settings → Privacy & Security** and click **Open Anyway**. Allow access to the local network when asked.
+**macOS:** open the `.dmg` and drag Patchcord to Applications. When macOS stops it the first time, go to **System Settings → Privacy & Security** and click **Open Anyway**. Allow access to the local network when asked.
 
-**Linux:** unpack it and run `Patchcord`. If you use a firewall, open port 47810 for TCP and UDP, for example `sudo ufw allow 47810`.
+**Linux:** open the `.deb` with your software installer, or run `sudo apt install ./Patchcord-linux-x64.deb`. For the AppImage, allow it to run as a program in its file properties, then open it. If you use a firewall, run `sudo ufw allow 47810`.
 
 ## Use
 

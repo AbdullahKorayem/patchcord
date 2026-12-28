@@ -2,7 +2,7 @@
 Type=Application
 Name=Patchcord
 Comment=Send files between two computers over an Ethernet cable
-Exec=Patchcord
+Exec=patchcord %F
 Icon=patchcord
 Terminal=false
 Categories=Network;FileTransfer;

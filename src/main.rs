@@ -68,6 +68,12 @@ fn this_exe() -> String {
     std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()
 }
 
+/// The Windows installer allows Patchcord in the firewall itself and leaves this file.
+fn needs_firewall(config: &Config) -> bool {
+    let by_installer = || std::env::current_exe().is_ok_and(|p| p.with_file_name("firewall-allowed").exists());
+    cfg!(windows) && config.firewall_done_for != this_exe() && !by_installer()
+}
+
 fn run() -> Result<(), String> {
     let config = Config::load().map_err(|e| format!("Patchcord can't open its settings: {e}"))?;
     // Drawn by the processor, so it also works on a PC with a broken graphics card or driver.
@@ -77,7 +83,7 @@ fn run() -> Result<(), String> {
         .select()
         .map_err(|e| e.to_string())?;
     let ui = App::new().map_err(|e| e.to_string())?;
-    let setup = cfg!(windows) && config.firewall_done_for != this_exe();
+    let setup = needs_firewall(&config);
     let ctx: Shared = Rc::new(RefCell::new(Ctx {
         engine: None,
         peer: None,
@@ -969,7 +975,7 @@ fn refresh(ui: &App, ctx: &Shared) {
     } else {
         format!("{waiting} {} ready to send when it appears", if waiting == 1 { "item" } else { "items" }).into()
     });
-    ui.set_firewall_button(cfg!(windows) && !ui.get_setup() && c.config.firewall_done_for != this_exe());
+    ui.set_firewall_button(!ui.get_setup() && needs_firewall(&c.config));
 
     // The cable shows the transfer in progress.
     let live = s.transfers.iter().find(|t| t.phase == Phase::Active);
